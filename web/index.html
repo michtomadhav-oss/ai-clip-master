@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Clip Master | MICHTOMADHAV</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d32;--muted:#a8b3ca;--line:#2b3855;--accent:#8b7cff;--green:#5ce0ae}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 15% 0,#22204b 0,#0b1020 42%);font:16px system-ui;color:#f5f7ff}
+main{max-width:850px;margin:48px auto;padding:20px}.card{background:#151d32dd;border:1px solid var(--line);border-radius:22px;padding:26px;box-shadow:0 18px 60px #0005}
+.tag{display:inline-block;color:var(--green);border:1px solid #286a58;border-radius:99px;padding:5px 10px;font-size:12px}
+h1{font-size:clamp(30px,6vw,48px);margin:16px 0 8px;line-height:1.05}p{color:var(--muted);line-height:1.55}
+label{display:block;margin:22px 0 8px;font-weight:650}input,select{width:100%;background:#0c1427;color:white;border:1px solid var(--line);border-radius:12px;padding:15px;font:inherit}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.btn{margin-top:20px;width:100%;padding:15px;border:0;border-radius:12px;background:linear-gradient(90deg,#7868ff,#a35dff);color:white;font-weight:750;font-size:16px;cursor:pointer}.btn:disabled{opacity:.5;cursor:wait}
+.status{margin-top:20px;padding:15px;border:1px solid var(--line);border-radius:12px;color:var(--muted);white-space:pre-wrap}.clip{margin-top:12px;padding:14px;background:#0c1427;border:1px solid var(--line);border-radius:12px}.clip a{color:#b8aaff}.small{font-size:12px}.features{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}.features span{background:#202b45;border-radius:99px;padding:7px 10px;font-size:12px;color:#d6def2}
+@media(max-width:600px){main{margin:16px auto;padding:12px}.card{padding:20px}.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main><section class="card">
+<span class="tag">MICHTOMADHAV • FREE STARTER</span>
+<h1>Long videos.<br><span style="color:#a99cff">Short, shareable moments.</span></h1>
+<p>Paste a video URL, detect engaging spoken moments, add Hindi/English speech captions, and render vertical 9:16 clips.</p>
+<label for="url">YouTube video URL</label>
+<input id="url" type="url" placeholder="https://www.youtube.com/watch?v=..." />
+<div class="grid">
+<div><label for="count">Number of clips</label><select id="count"><option>3</option><option selected>5</option><option>8</option><option>10</option></select></div>
+<div><label for="duration">Clip length</label><select id="duration"><option value="30">30 seconds</option><option value="40" selected>40 seconds</option><option value="50">50 seconds</option><option value="60">60 seconds</option></select></div>
+</div>
+<button class="btn" id="go">Create Shorts</button>
+<div class="status" id="status">Worker: checking connection…</div>
+<div id="results"></div>
+<div class="features"><span>9:16 vertical</span><span>Hindi + English speech captions</span><span>MP4 export</span><span>Local processing</span></div>
+<p class="small">Only process videos you own or have permission to edit and republish. Engagement score is a heuristic, not a guarantee of viral views.</p>
+</section></main>
+<script>
+const API='http://127.0.0.1:8765';
+const statusEl=document.getElementById('status');
+const btn=document.getElementById('go');
+async function check(){
+  try{
+    const r=await fetch(API+'/api/health');
+    const d=await r.json();
+    statusEl.textContent='Worker connected ✓ | Whisper model: '+d.model;
+  }catch(e){
+    statusEl.textContent='Worker not connected. On this Windows PC, start start_windows.bat first, then refresh this page.';
+  }
+}
+async function poll(id){
+  let done=false;
+  while(!done){
+    await new Promise(r=>setTimeout(r,3000));
+    const r=await fetch(API+'/api/jobs/'+id);
+    const d=await r.json();
+    statusEl.textContent='Job status: '+d.status+(d.error?'\n'+d.error:'');
+    if(d.status==='completed'){
+      document.getElementById('results').innerHTML=d.clips.map((c,i)=>
+        '<div class="clip"><b>Short '+(i+1)+'</b> · score '+c.score+
+        '<p>'+escapeHtml(c.transcript)+'</p><a href="'+API+c.url+'" download>Download MP4</a></div>'
+      ).join('');
+      done=true;
+    }
+    if(d.status==='error') done=true;
+  }
+}
+function escapeHtml(s){
+  return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+btn.onclick=async()=>{
+  const url=document.getElementById('url').value.trim();
+  if(!url){statusEl.textContent='Please paste a video URL.';return;}
+  btn.disabled=true;
+  document.getElementById('results').innerHTML='';
+  try{
+    const r=await fetch(API+'/api/jobs',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({
+        url,
+        clip_count:+document.getElementById('count').value,
+        clip_seconds:+document.getElementById('duration').value
+      })
+    });
+    if(!r.ok) throw new Error(await r.text());
+    const d=await r.json();
+    await poll(d.job_id);
+  }catch(e){
+    statusEl.textContent='Could not start job: '+e.message+
+      '\nCheck that the local worker is running. A hosted HTTPS page may block localhost requests; test first at http://127.0.0.1:8765.';
+  }finally{btn.disabled=false;}
+};
+check();
+</script>
+</body>
+</html>
